@@ -14,6 +14,7 @@ import type { CommonTaskParams, ExecutionMode, TestResult, VerifiedFinding } fro
 import { coveredBy, resolveAllInside, resolveProjectPath } from '../security/paths.js';
 import { resolvePolicy } from '../security/policy.js';
 import { HelperError, toErrorMessage } from '../utils/errors.js';
+import { redactString } from '../security/redact.js';
 import { newId, sha256 } from '../utils/ids.js';
 import { firstLine, pageText, truncateMiddle } from '../utils/text.js';
 import { parseReviewPayload, REVIEW_OUTPUT_SCHEMA, TEST_OUTPUT_SCHEMA, verifyFindings } from './findings.js';
@@ -162,7 +163,9 @@ export class TaskService {
         project_id: project.id,
         provider: provider.id,
         thread_id: null,
-        title: `${input.kind}: ${firstLine(input.userPrompt, 60)}`,
+        title: this.config.storePrompts
+          ? redactString(`${input.kind}: ${firstLine(input.userPrompt, 60)}`)
+          : input.kind,
         model: model ?? null,
         reasoning_effort: effort ?? null,
         sandbox_mode: policy.sandbox,
@@ -213,7 +216,7 @@ export class TaskService {
     if (wantsIsolation) {
       const created = await this.workspace.create({
         projectPath,
-        name: `${input.kind}-${firstLine(input.userPrompt, 30)}`,
+        name: this.config.storePrompts ? `${input.kind}-${firstLine(input.userPrompt, 30)}` : input.kind,
       });
       worktree = created.row;
       warnings.push(...created.warnings, `Running in isolated worktree ${worktree.branch}.`);
@@ -230,7 +233,7 @@ export class TaskService {
       approval: policy.approval,
       mode,
       worktreeId: worktree?.id,
-      userPrompt: input.userPrompt,
+      userPrompt: this.config.storePrompts ? redactString(input.userPrompt) : '',
     };
     const id = newId();
     this.store.createTask({

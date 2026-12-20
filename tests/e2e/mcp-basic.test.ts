@@ -63,6 +63,17 @@ const EXPECTED_TOOLS = [
   'codex_session_info',
   'codex_session_close',
   'codex_session_history',
+  'codex_worktree_create',
+  'codex_worktree_list',
+  'codex_worktree_status',
+  'codex_worktree_diff',
+  'codex_worktree_review',
+  'codex_worktree_merge',
+  'codex_worktree_cleanup',
+  'codex_changed_files',
+  'codex_conflict_check',
+  'codex_review_loop',
+  'codex_recommend_mode',
 ];
 
 describe('MCP initialization and discovery', () => {
@@ -75,6 +86,7 @@ describe('MCP initialization and discovery', () => {
       expect(t.inputSchema.type).toBe('object');
       expect(t.outputSchema, t.name).toBeTruthy();
     }
+    expect(names).toHaveLength(EXPECTED_TOOLS.length);
     expect(env.client.getServerVersion()?.name).toBe('codex-helper-mcp');
   });
 

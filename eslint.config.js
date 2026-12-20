@@ -13,6 +13,6 @@ export default tseslint.config(
       'no-console': 'error',
     },
   },
-  { files: ['tests/fixtures/**/*.mjs'], languageOptions: { globals: globals.node } },
+  { files: ['tests/fixtures/**/*.mjs', 'scripts/**/*.mjs'], languageOptions: { globals: globals.node } },
   { files: ['tests/**/*.ts'], rules: { 'no-console': 'off' } },
 );

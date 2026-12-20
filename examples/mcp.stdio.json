@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "codex-agent": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["/absolute/path/to/codex-helper-mcp/dist/index.js"],
+      "env": {
+        "CODEX_HELPER_MAX_CONCURRENCY": "2",
+        "CODEX_HELPER_MAX_SANDBOX": "workspace-write"
+      }
+    }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "codex-agent-http": {
+      "type": "http",
+      "url": "http://127.0.0.1:39217/mcp",
+      "headers": { "Authorization": "Bearer ${CODEX_HELPER_HTTP_TOKEN}" }
+    }
+  }
+}
