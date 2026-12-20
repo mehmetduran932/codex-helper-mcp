@@ -36,6 +36,7 @@ const envSchema = z.object({
   CODEX_HELPER_RETENTION_DAYS: int(0, 3650),
   CODEX_HELPER_HTTP_PORT: int(1, 65535),
   CODEX_HELPER_HTTP_TOKEN: z.string().optional(),
+  CODEX_HELPER_TRANSPORT: z.enum(['stdio', 'http', 'both']).optional(),
   CODEX_HELPER_ENABLE_APP_SERVER: bool,
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error', 'silent']).optional(),
 });
@@ -57,7 +58,9 @@ export interface Config {
   syncWaitMs: number;
   storePrompts: boolean;
   retentionDays: number;
+  /** Streamable HTTP listens on 127.0.0.1 only and always requires the bearer token. Port 0 picks a free port. */
   http?: { port: number; token: string };
+  transport: 'stdio' | 'http' | 'both';
   logLevel: 'debug' | 'info' | 'warn' | 'error' | 'silent';
   /** Base delay for retry backoff; overridable for tests. */
   retryBaseDelayMs: number;
@@ -77,6 +80,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
   if (port && !e.CODEX_HELPER_HTTP_TOKEN) {
     throw new Error(
       'CODEX_HELPER_HTTP_PORT requires CODEX_HELPER_HTTP_TOKEN (HTTP transport must be authenticated).',
+    );
+  }
+  if (e.CODEX_HELPER_HTTP_TOKEN !== undefined && e.CODEX_HELPER_HTTP_TOKEN.length < 16) {
+    throw new Error('CODEX_HELPER_HTTP_TOKEN must be at least 16 characters.');
+  }
+  const transport = e.CODEX_HELPER_TRANSPORT ?? 'stdio';
+  if (transport !== 'stdio' && !port) {
+    throw new Error(
+      `CODEX_HELPER_TRANSPORT=${transport} requires CODEX_HELPER_HTTP_PORT and CODEX_HELPER_HTTP_TOKEN.`,
+    );
+  }
+  if (e.CODEX_HELPER_PROVIDER === 'codex-app-server' && !e.CODEX_HELPER_ENABLE_APP_SERVER) {
+    throw new Error(
+      'CODEX_HELPER_PROVIDER=codex-app-server requires CODEX_HELPER_ENABLE_APP_SERVER=true (experimental).',
     );
   }
   const cfg: Config = {
@@ -99,6 +116,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     storePrompts: e.CODEX_HELPER_STORE_PROMPTS ?? true,
     retentionDays: e.CODEX_HELPER_RETENTION_DAYS ?? 30,
     http: port && e.CODEX_HELPER_HTTP_TOKEN ? { port, token: e.CODEX_HELPER_HTTP_TOKEN } : undefined,
+    transport,
     logLevel: e.LOG_LEVEL ?? 'info',
     retryBaseDelayMs: 2000,
     rateLimitCooldownMs: 15 * 60 * 1000,

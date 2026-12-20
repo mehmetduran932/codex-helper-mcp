@@ -3,6 +3,7 @@ import type { Logger } from '../logger/index.js';
 import { HelperError } from '../utils/errors.js';
 import type { CodexBinary } from './codex-binary.js';
 import { resolveCodexBinary } from './codex-binary.js';
+import { CodexAppServerProvider } from './codex-app-server/index.js';
 import { CodexCLIProvider } from './codex-cli/index.js';
 import { CodexSDKProvider } from './codex-sdk/index.js';
 import type { AgentProvider } from './types.js';
@@ -19,6 +20,7 @@ export class ProviderRegistry {
     this.binary = resolveCodexBinary(config.codexPath);
     this.register(new CodexSDKProvider(this.binary));
     this.register(new CodexCLIProvider(this.binary));
+    if (config.enableAppServer) this.register(new CodexAppServerProvider(this.binary, config));
     for (const p of extra) this.register(p);
   }
 
@@ -30,6 +32,12 @@ export class ProviderRegistry {
     const p = this.providers.get(id);
     if (!p) throw new HelperError('PROVIDER_UNAVAILABLE', `Provider "${id}" is not enabled.`);
     return p;
+  }
+
+  /** The experimental app-server provider, when enabled. */
+  appServer(): CodexAppServerProvider | undefined {
+    const p = this.providers.get('codex-app-server');
+    return p instanceof CodexAppServerProvider ? p : undefined;
   }
 
   list(): AgentProvider[] {

@@ -5,7 +5,7 @@ import { authStatus, listModels } from '../../providers/codex-info.js';
 import { codexVersion } from '../../providers/codex-binary.js';
 import { KINDS } from '../../orchestration/kinds.js';
 import { toErrorMessage } from '../../utils/errors.js';
-import { defineTool, emptyResponse, type ToolDef } from '../define.js';
+import { defineTool, emptyResponse, type ToolContext, type ToolDef } from '../define.js';
 
 const pkg = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')) as {
   version: string;
@@ -107,12 +107,19 @@ export function systemTools(): ToolDef[] {
       name: 'codex_capabilities',
       title: 'Capabilities',
       description:
-        'What this helper can do: providers and their capabilities, task kinds, agent modes, sandbox limits, concurrency. Use to plan delegation.',
-      input: {},
+        'What this helper can do: providers and their capabilities, task kinds, agent modes, sandbox limits, concurrency. Use to plan delegation. With discover=true it also probes the installed Codex (version, which providers actually start, live model catalog).',
+      input: {
+        discover: z
+          .boolean()
+          .optional()
+          .describe('Probe the installed Codex and the live model catalog (slower, spawns codex).'),
+      },
       readOnly: true,
-      handler: (_a, ctx) =>
-        emptyResponse('Capabilities', {
+      handler: async (a, ctx) => {
+        const discovery = a.discover ? await discover(ctx) : undefined;
+        return emptyResponse('Capabilities', {
           data: {
+            ...(discovery ? { discovery } : {}),
             providers: ctx.providers.list().map((p) => p.capabilities()),
             defaultProvider: ctx.config.provider,
             taskKinds: Object.values(KINDS).map((k) => ({
@@ -139,7 +146,8 @@ export function systemTools(): ToolDef[] {
             },
             transports: ctx.config.http ? ['stdio', 'streamable-http'] : ['stdio'],
           },
-        }),
+        });
+      },
     }),
     defineTool({
       name: 'codex_list_models',
@@ -193,4 +201,26 @@ export function systemTools(): ToolDef[] {
       },
     }),
   ];
+}
+
+async function discover(ctx: ToolContext): Promise<Record<string, unknown>> {
+  const probes = await Promise.all(
+    ctx.providers.list().map(async (p) => ({ id: p.id, experimental: p.experimental, ...(await p.probe()) })),
+  );
+  let models: Array<{ id: string; reasoningEfforts: string[] }> | { unavailable: string };
+  try {
+    models = (await listModels(ctx.providers.binary)).map((m) => ({
+      id: m.id,
+      reasoningEfforts: m.reasoningEfforts,
+    }));
+  } catch (err) {
+    models = { unavailable: toErrorMessage(err) };
+  }
+  return {
+    binary: { source: ctx.providers.binary.source },
+    providers: probes,
+    appServerEnabled: ctx.config.enableAppServer,
+    models,
+    note: 'Parameters not offered by a provider (see capabilities.providers) are rejected, never silently ignored.',
+  };
 }

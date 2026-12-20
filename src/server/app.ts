@@ -8,7 +8,7 @@ import { ReviewLoopService } from '../orchestration/review-loop.js';
 import { WorkspaceService } from '../workspace/index.js';
 import { ProviderRegistry } from '../providers/registry.js';
 import type { AgentProvider } from '../providers/types.js';
-import { UsageService } from '../providers/usage.js';
+import { appServerUsageSource, UsageService } from '../providers/usage.js';
 import type { ToolContext } from '../tools/define.js';
 
 export interface App {
@@ -38,6 +38,8 @@ export function createApp(config: Config, opts: AppOptions = {}): App {
   const tasks = new TaskService(config, log, store, providers, workspace);
   const reviewLoop = new ReviewLoopService(config, log, store, tasks, workspace);
   const usage = new UsageService(store);
+  const appServer = providers.appServer();
+  if (appServer) usage.setOfficialSource(appServerUsageSource(appServer));
   const recovered = tasks.start();
   if (recovered.interrupted.length || recovered.requeued.length) log.info('recovered state', recovered);
   const ctx: ToolContext = {

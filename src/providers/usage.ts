@@ -42,3 +42,37 @@ export class UsageService {
     }
   }
 }
+
+interface AppServerQuery {
+  query<T = unknown>(method: string, params?: unknown): Promise<T>;
+}
+
+/**
+ * Official usage via the app-server account endpoints (`account/rateLimits/read`, `account/usage/read`).
+ * Each endpoint is reported separately so one unavailable endpoint does not hide the other.
+ */
+export function appServerUsageSource(provider: AppServerQuery): OfficialUsageSource {
+  return async () => {
+    const settle = async (method: string): Promise<{ ok: boolean; value?: unknown; error?: string }> => {
+      try {
+        return { ok: true, value: await provider.query(method) };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    };
+    const [limits, tokens] = await Promise.all([
+      settle('account/rateLimits/read'),
+      settle('account/usage/read'),
+    ]);
+    const available = limits.ok || tokens.ok;
+    return {
+      available,
+      source: 'codex app-server (account/rateLimits/read, account/usage/read)',
+      ...(available ? {} : { reason: limits.error ?? tokens.error }),
+      data: {
+        rateLimits: limits.ok ? limits.value : { unavailable: limits.error },
+        tokenUsage: tokens.ok ? tokens.value : { unavailable: tokens.error },
+      },
+    };
+  };
+}
