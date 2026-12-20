@@ -227,8 +227,11 @@ export class TaskService {
   }
 
   private async finishSubmit(id: string, async: boolean, timeout?: number): Promise<ToolResponse> {
-    if (!async)
-      await this.scheduler.wait(id, Math.min(this.config.syncWaitMs, timeout ?? this.config.syncWaitMs));
+    if (!async) {
+      // wait slightly longer than the task timeout so a timeout is reported as such, not as "still running"
+      const budget = (timeout ?? this.config.defaultTimeoutMs) + 3000;
+      await this.scheduler.wait(id, Math.min(this.config.syncWaitMs, budget));
+    }
     return this.respond(id);
   }
 
