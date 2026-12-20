@@ -18,6 +18,8 @@ tester and advisor - through the official Codex SDK/CLI and your existing **Chat
 
 ## Install
 
+Full guide (Windows, manual, update, uninstall, skill): [docs/installation.md](docs/installation.md).
+
 ```bash
 git clone https://github.com/mehmetduran932/codex-helper-mcp.git
 cd codex-helper-mcp
