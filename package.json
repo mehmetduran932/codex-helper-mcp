@@ -1,0 +1,50 @@
+{
+  "name": "codex-helper-mcp",
+  "version": "0.1.0",
+  "description": "MCP server that lets Claude Code orchestrate OpenAI Codex as an independent developer, reviewer and advisor agent.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "codex-helper-mcp": "dist/index.js"
+  },
+  "main": "dist/index.js",
+  "files": [
+    "dist",
+    "skills",
+    "scripts",
+    "docs",
+    "examples",
+    "README.md",
+    "LICENSE",
+    ".env.example"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run --exclude tests/real/**",
+    "test:real": "vitest run --config vitest.real.config.ts",
+    "check": "npm run typecheck && npm run lint && npm run test",
+    "start": "node dist/index.js",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@openai/codex-sdk": "^0.179.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "@types/node": "^22.20.8",
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.3",
+    "typescript": "~5.9.0",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^5.1.2"
+  }
+}
