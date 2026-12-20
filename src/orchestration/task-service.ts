@@ -1,12 +1,13 @@
 import type { Config } from '../config/index.js';
 import type { Store } from '../database/store.js';
-import type { SessionRow, TaskRow } from '../database/types.js';
+import type { SessionRow, TaskRow, WorktreeRow } from '../database/types.js';
 import { TERMINAL_STATUSES } from '../database/types.js';
-import { diffSnapshots, isGitRepo, snapshotTree } from '../git/index.js';
+import { diffSnapshots, isGitRepo, snapshotTree, status } from '../git/index.js';
 import type { Logger } from '../logger/index.js';
 import type { AgentProvider, ProviderEvent, ProviderRunResult } from '../providers/types.js';
 import { ProviderError } from '../providers/types.js';
 import type { ProviderRegistry } from '../providers/registry.js';
+import type { WorkspaceService } from '../workspace/index.js';
 import { Scheduler, type ExecOutcome } from '../scheduler/index.js';
 import { buildPrompt } from '../context/index.js';
 import type { CommonTaskParams, ExecutionMode, TestResult, VerifiedFinding } from '../schemas/common.js';
@@ -14,7 +15,7 @@ import { coveredBy, resolveAllInside, resolveProjectPath } from '../security/pat
 import { resolvePolicy } from '../security/policy.js';
 import { HelperError, toErrorMessage } from '../utils/errors.js';
 import { newId, sha256 } from '../utils/ids.js';
-import { firstLine, pageText } from '../utils/text.js';
+import { firstLine, pageText, truncateMiddle } from '../utils/text.js';
 import { parseReviewPayload, REVIEW_OUTPUT_SCHEMA, TEST_OUTPUT_SCHEMA, verifyFindings } from './findings.js';
 import { kindSpec } from './kinds.js';
 import { errorResponse, responseFromTask, type ToolResponse } from './response.js';
@@ -48,12 +49,14 @@ const MODE_SANDBOX_LOCK: ExecutionMode[] = ['advisor', 'reviewer', 'debate'];
 export class TaskService {
   readonly scheduler: Scheduler;
   private readonly runtime = new Map<string, { prompt: string }>();
+  private readonly cancellers = new Map<string, (id: string) => boolean>();
 
   constructor(
     private readonly config: Config,
     private readonly log: Logger,
     readonly store: Store,
     private readonly providers: ProviderRegistry,
+    private readonly workspace: WorkspaceService,
   ) {
     this.scheduler = new Scheduler(store, config, log, (t, s) => this.execute(t, s));
   }
@@ -79,34 +82,64 @@ export class TaskService {
     const p = input.params;
     const projectPath = resolveProjectPath(p.projectPath, this.config);
     const mode = p.executionMode;
-    if (mode && MODE_SANDBOX_LOCK.includes(mode) && p.sandboxMode && p.sandboxMode !== 'read-only') {
+    const readOnlyLock =
+      (mode !== undefined && MODE_SANDBOX_LOCK.includes(mode)) || p.worktreeMode === 'readonly';
+    if (readOnlyLock && p.sandboxMode && p.sandboxMode !== 'read-only') {
       throw new HelperError(
         'POLICY_VIOLATION',
-        `executionMode "${mode}" is read-only; sandboxMode "${p.sandboxMode}" is not permitted.`,
+        `${p.worktreeMode === 'readonly' ? 'worktreeMode "readonly"' : `executionMode "${mode}"`} is read-only; sandboxMode "${p.sandboxMode}" is not permitted.`,
       );
     }
-    const effectiveCategory = mode && MODE_SANDBOX_LOCK.includes(mode) ? 'advisory' : spec.category;
+    const effectiveCategory = readOnlyLock ? 'advisory' : spec.category;
     const policy = resolvePolicy(
       {
         category: effectiveCategory,
-        defaultSandbox:
-          effectiveCategory === 'advisory' && spec.category === 'development'
-            ? 'read-only'
-            : spec.defaultSandbox,
+        defaultSandbox: readOnlyLock ? 'read-only' : spec.defaultSandbox,
         requestedSandbox: p.sandboxMode,
         requestedApproval: p.approvalPolicy,
         requestedNetwork: p.networkAccess,
       },
       this.config,
     );
-    const cwd = input.cwdOverride ?? projectPath;
-    const targetFiles = resolveAllInside(cwd, p.targetFiles);
-    const allowedPaths = resolveAllInside(cwd, p.allowedPaths);
-    const excludedPaths = resolveAllInside(cwd, p.excludedPaths);
-    if (policy.sandbox !== 'read-only' && !(await isGitRepo(cwd))) {
+    const writes = policy.sandbox !== 'read-only';
+    const warnings: string[] = [...policy.warnings];
+
+    // workspace strategy: shared | isolated worktree | read-only
+    let worktree: WorktreeRow | undefined;
+    if (p.worktreeId) {
+      worktree = this.workspace.get(p.worktreeId);
+      if (this.store.getProject(worktree.project_id)?.path !== projectPath) {
+        throw new HelperError('CONFLICT', 'worktreeId belongs to a different project.');
+      }
+    }
+    const wantsIsolation = !worktree && p.worktreeMode === 'isolated' && writes;
+    const validationRoot = worktree?.path ?? input.cwdOverride ?? projectPath;
+    const targetFiles = resolveAllInside(validationRoot, p.targetFiles);
+    const allowedPaths = resolveAllInside(validationRoot, p.allowedPaths);
+    const excludedPaths = resolveAllInside(validationRoot, p.excludedPaths);
+    if (writes && !(await isGitRepo(projectPath))) {
       throw new HelperError(
         'POLICY_VIOLATION',
         'Write tasks require a Git repository so changes can be tracked and reviewed. Run `git init` first.',
+      );
+    }
+    if (writes && !worktree && !wantsIsolation) {
+      const dirty = (await status(validationRoot)).length;
+      if (dirty && p.requireCleanTree) {
+        throw new HelperError(
+          'POLICY_VIOLATION',
+          `requireCleanTree: the workspace has ${dirty} uncommitted change(s). Commit them, or use worktreeMode "isolated".`,
+        );
+      }
+      if (dirty) {
+        warnings.push(
+          `Workspace had ${dirty} uncommitted change(s) before this task. Codex is told not to discard them; changedFiles only lists files this task touched.`,
+        );
+      }
+    }
+    if (p.worktreeMode === 'isolated' && !writes) {
+      warnings.push(
+        'worktreeMode "isolated" only matters for write tasks; this read-only task ran in the shared workspace.',
       );
     }
 
@@ -123,6 +156,7 @@ export class TaskService {
     const provider = this.providers.select(p.provider ?? undefined);
     const model = p.model ?? session?.model ?? undefined;
     const effort = p.reasoningEffort ?? session?.reasoning_effort ?? undefined;
+    const sessionExisted = Boolean(session);
     if (!session) {
       session = this.store.createSession({
         project_id: project.id,
@@ -141,6 +175,7 @@ export class TaskService {
       threadId: session.thread_id ?? undefined,
     });
 
+    const sections = [...(input.sections ?? []), ...this.previousResultSections(p.previousTaskIds)];
     const built = buildPrompt({
       kind: spec,
       mode,
@@ -152,17 +187,20 @@ export class TaskService {
       targetFiles,
       allowedPaths,
       excludedPaths,
-      projectRoot: cwd,
-      sections: input.sections,
+      projectRoot: validationRoot,
+      sections,
     });
+    warnings.push(...built.warnings);
 
+    const cwdKey = worktree?.path ?? (wantsIsolation ? `${projectPath}#isolated` : validationRoot);
     const dedupeKey = sha256(
-      [input.kind, cwd, policy.sandbox, session.id, built.prompt, [...targetFiles].sort().join(',')].join(
+      [input.kind, cwdKey, policy.sandbox, session.id, built.prompt, [...targetFiles].sort().join(',')].join(
         '\u0000',
       ),
     );
     const dup = this.store.findActiveByDedupe(dedupeKey);
     if (dup) {
+      if (!sessionExisted) this.store.updateSession(session.id, { status: 'closed' });
       const res = await this.finishSubmit(dup.id, p.async ?? false, p.timeout);
       res.warnings.push(`Duplicate of active task ${dup.id}; no new task was created.`);
       return res;
@@ -171,6 +209,16 @@ export class TaskService {
     const deps = [...new Set(p.dependencies ?? [])];
     for (const d of deps)
       if (!this.store.getTask(d)) throw new HelperError('NOT_FOUND', `Unknown dependency task: ${d}`);
+
+    if (wantsIsolation) {
+      const created = await this.workspace.create({
+        projectPath,
+        name: `${input.kind}-${firstLine(input.userPrompt, 30)}`,
+      });
+      worktree = created.row;
+      warnings.push(...created.warnings, `Running in isolated worktree ${worktree.branch}.`);
+    }
+    const cwd = worktree?.path ?? validationRoot;
 
     const stored: StoredParams = {
       cwd,
@@ -181,7 +229,7 @@ export class TaskService {
       network: policy.network,
       approval: policy.approval,
       mode,
-      worktreeId: input.params.worktreeId,
+      worktreeId: worktree?.id,
       userPrompt: input.userPrompt,
     };
     const id = newId();
@@ -202,7 +250,7 @@ export class TaskService {
       prompt: built.prompt,
       prompt_hash: sha256(built.prompt),
       dedupe_key: dedupeKey,
-      worktree_id: input.params.worktreeId ?? null,
+      worktree_id: worktree?.id ?? null,
       parent_task_id: input.parentTaskId ?? null,
       started_at: null,
       completed_at: null,
@@ -219,11 +267,32 @@ export class TaskService {
     });
     for (const d of deps) this.store.addDependency(id, d);
     this.runtime.set(id, { prompt: built.prompt });
-    const res0 = this.scheduler.enqueue(id);
-    void res0;
+    this.scheduler.enqueue(id);
     const res = await this.finishSubmit(id, p.async ?? false, p.timeout);
-    res.warnings.push(...policy.warnings, ...built.warnings);
+    res.warnings.push(...warnings);
     return res;
+  }
+
+  /** Compact, redacted results of earlier tasks, so Codex continues with shared context instead of a re-explanation. */
+  private previousResultSections(ids?: string[]): Array<{ title: string; body: string }> {
+    const out: Array<{ title: string; body: string }> = [];
+    for (const id of (ids ?? []).slice(0, 5)) {
+      const t = this.store.getTask(id);
+      if (!t) throw new HelperError('NOT_FOUND', `Unknown previousTaskId: ${id}`);
+      const r = this.store.getResult(id);
+      const files = (JSON.parse(t.changed_files_json) as string[]).slice(0, 30).join(', ');
+      out.push({
+        title: `Previous task ${id} (${t.kind}, ${t.status})`,
+        body: [
+          t.summary ?? '',
+          files ? `Changed files: ${files}` : '',
+          r?.final_response ? truncateMiddle(r.final_response, 3000) : '',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      });
+    }
+    return out;
   }
 
   private async finishSubmit(id: string, async: boolean, timeout?: number): Promise<ToolResponse> {
@@ -241,10 +310,16 @@ export class TaskService {
     const t = this.store.getTask(id);
     if (!t) return errorResponse('NOT_FOUND', `Unknown task: ${id}`);
     const res = responseFromTask(t, this.store.getResult(id), page);
+    const wt = t.worktree_id ? this.store.getWorktree(t.worktree_id) : undefined;
+    if (wt)
+      res.data = {
+        ...(res.data as object | undefined),
+        worktree: { worktreeId: wt.id, branch: wt.branch, path: wt.path },
+      };
     if (t.status === 'running' || t.status === 'queued' || t.status === 'blocked') {
       res.data = {
+        ...(res.data as object | undefined),
         note: 'Not finished yet. Call codex_task_wait or codex_task_status with this taskId.',
-        pid: undefined,
       };
     }
     return res;
@@ -256,9 +331,19 @@ export class TaskService {
     return this.respond(id);
   }
 
+  /** Lets workflow runners (not scheduled through the queue) handle cancellation of their own task kinds. */
+  registerCanceller(kind: string, fn: (id: string) => boolean): void {
+    this.cancellers.set(kind, fn);
+  }
+
   cancel(id: string): ToolResponse {
     const t = this.store.getTask(id);
     if (!t) return errorResponse('NOT_FOUND', `Unknown task: ${id}`);
+    const custom = this.cancellers.get(t.kind);
+    if (custom && !TERMINAL_STATUSES.includes(t.status)) {
+      custom(id);
+      return this.respond(id, { includeOutput: false });
+    }
     if (TERMINAL_STATUSES.includes(t.status)) {
       const r = this.respond(id, { includeOutput: false });
       r.warnings.push(`Task already ${t.status}; nothing to cancel.`);
@@ -271,6 +356,8 @@ export class TaskService {
   retry(id: string, opts: { acceptRework?: boolean } = {}): ToolResponse {
     const t = this.store.getTask(id);
     if (!t) return errorResponse('NOT_FOUND', `Unknown task: ${id}`);
+    if (t.kind === 'review_loop')
+      return errorResponse('CONFLICT', 'Review loops cannot be retried; start a new codex_review_loop.');
     if (!TERMINAL_STATUSES.includes(t.status) || t.status === 'completed') {
       return errorResponse(
         'CONFLICT',
@@ -386,7 +473,8 @@ export class TaskService {
     const after = git ? await snapshotTree(params.cwd) : new Map<string, string>();
     const changed = diffSnapshots(before, after);
     this.store.updateTask(task.id, { changed_files_json: JSON.stringify(changed) });
-    if (!(task.worktree_id && writes)) this.store.releaseFiles(task.id);
+    if (task.worktree_id && writes) this.store.claimFiles(task.project_id, task.id, changed);
+    else this.store.releaseFiles(task.id);
 
     if (failure) {
       const status = failure.code === 'CANCELLED' ? 'cancelled' : 'failed';

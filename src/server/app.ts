@@ -4,6 +4,8 @@ import { openDatabase } from '../database/index.js';
 import { Store } from '../database/store.js';
 import { createLogger, type Logger } from '../logger/index.js';
 import { TaskService } from '../orchestration/task-service.js';
+import { ReviewLoopService } from '../orchestration/review-loop.js';
+import { WorkspaceService } from '../workspace/index.js';
 import { ProviderRegistry } from '../providers/registry.js';
 import type { AgentProvider } from '../providers/types.js';
 import { UsageService } from '../providers/usage.js';
@@ -32,7 +34,9 @@ export function createApp(config: Config, opts: AppOptions = {}): App {
   const db = openDatabase(opts.dbFile ?? join(config.dataDir, 'helper.db'));
   const store = new Store(db, { storePrompts: config.storePrompts });
   const providers = new ProviderRegistry(config, log, opts.extraProviders);
-  const tasks = new TaskService(config, log, store, providers);
+  const workspace = new WorkspaceService(config, log, store);
+  const tasks = new TaskService(config, log, store, providers, workspace);
+  const reviewLoop = new ReviewLoopService(config, log, store, tasks, workspace);
   const usage = new UsageService(store);
   const recovered = tasks.start();
   if (recovered.interrupted.length || recovered.requeued.length) log.info('recovered state', recovered);
@@ -42,6 +46,8 @@ export function createApp(config: Config, opts: AppOptions = {}): App {
     store,
     providers,
     tasks,
+    workspace,
+    reviewLoop,
     usage,
     startedAt: Date.now(),
     scheduler: () => tasks.scheduler,

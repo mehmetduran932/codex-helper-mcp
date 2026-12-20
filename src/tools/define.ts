@@ -11,6 +11,8 @@ import { responseShape } from '../schemas/common.js';
 import { redactDeep } from '../security/redact.js';
 import { HelperError, toErrorMessage } from '../utils/errors.js';
 import type { UsageService } from '../providers/usage.js';
+import type { ReviewLoopService } from '../orchestration/review-loop.js';
+import type { WorkspaceService } from '../workspace/index.js';
 
 export interface ToolContext {
   config: Config;
@@ -18,6 +20,8 @@ export interface ToolContext {
   store: Store;
   providers: ProviderRegistry;
   tasks: TaskService;
+  workspace: WorkspaceService;
+  reviewLoop: ReviewLoopService;
   usage: UsageService;
   startedAt: number;
   /** Convenience accessor so tools do not reach into TaskService internals. */

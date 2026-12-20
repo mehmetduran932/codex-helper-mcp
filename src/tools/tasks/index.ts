@@ -364,6 +364,46 @@ export function taskTools(): ToolDef[] {
       },
     }),
     defineTool({
+      name: 'codex_review_loop',
+      title: 'Implement, test and review loop',
+      description:
+        'Automatic workflow: Codex implements the task, tests run, independent Codex reviews check it, and blocking findings are sent back for fixes. Hard-capped iterations (server default 3; cannot be raised by input). Never commits or merges; ends with a report that Claude must verify. Asynchronous by default.',
+      input: {
+        projectPath: z.string().min(1),
+        prompt: z.string().min(1).max(30_000),
+        acceptanceCriteria: commonTaskShape.acceptanceCriteria,
+        testCommands: z.array(z.string().min(1).max(300)).max(10).optional(),
+        reviewKinds: z
+          .array(
+            z.enum(['review', 'security_audit', 'performance_audit', 'accessibility_audit', 'quality_check']),
+          )
+          .max(5)
+          .optional(),
+        failOnSeverity: z
+          .enum(['low', 'medium', 'high', 'critical'])
+          .optional()
+          .describe('Verified findings at or above this level block acceptance (default high).'),
+        maxIterations: z.number().int().min(1).max(10).optional(),
+        worktreeMode: z.enum(['shared', 'isolated']).optional(),
+        worktreeId: z.string().optional(),
+        allowedPaths: commonTaskShape.allowedPaths,
+        excludedPaths: commonTaskShape.excludedPaths,
+        context: commonTaskShape.context,
+        model: commonTaskShape.model,
+        reasoningEffort: commonTaskShape.reasoningEffort,
+        timeout: z
+          .number()
+          .int()
+          .min(10_000)
+          .max(86_400_000)
+          .optional()
+          .describe('Overall loop timeout in ms (default 1h).'),
+        async: z.boolean().optional(),
+      },
+      readOnly: false,
+      handler: (a, ctx) => ctx.reviewLoop.start(a),
+    }),
+    defineTool({
       name: 'codex_recommend_mode',
       title: 'Recommend working mode',
       description:

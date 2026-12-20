@@ -119,6 +119,10 @@ CREATE TABLE configuration (
   updated_at TEXT NOT NULL
 );
 `,
+  `
+ALTER TABLE worktrees ADD COLUMN baseline_json TEXT;
+ALTER TABLE worktrees ADD COLUMN carried INTEGER NOT NULL DEFAULT 0;
+`,
 ];
 
 export function openDatabase(file: string): Db {

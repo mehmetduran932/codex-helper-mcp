@@ -114,6 +114,25 @@ export const commonTaskShape = {
     .describe('Task IDs that must complete before this task starts.'),
   provider: providerSchema.optional().describe('Override the default provider.'),
   networkAccess: z.boolean().optional().describe('Allow network inside the sandbox (needs server opt-in).'),
+  worktreeMode: z
+    .enum(['shared', 'isolated', 'readonly'])
+    .optional()
+    .describe(
+      'Workspace strategy. shared: work in the project directory (sequential tasks). isolated: write tasks get their own Git worktree/branch (parallel development). readonly: analysis only, forces read-only.',
+    ),
+  worktreeId: z
+    .string()
+    .optional()
+    .describe('Run inside an existing worktree created with codex_worktree_create.'),
+  requireCleanTree: z
+    .boolean()
+    .optional()
+    .describe('Refuse to start a shared-workspace write task while uncommitted changes exist.'),
+  previousTaskIds: z
+    .array(z.string())
+    .max(5)
+    .optional()
+    .describe('Earlier task IDs whose summaries/results are handed to Codex as context.'),
 } as const;
 
 export const commonTaskSchema = z.object(commonTaskShape);

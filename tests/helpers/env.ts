@@ -68,8 +68,23 @@ export async function makeEnv(overrides: Partial<Config> = {}, mock = new MockPr
     config,
     async call(name, args = {}) {
       const r = await client.callTool({ name, arguments: args });
-      return (r.structuredContent ??
-        JSON.parse((r.content as Array<{ text: string }>)[0]?.text ?? '{}')) as ToolResponse;
+      if (r.structuredContent) return r.structuredContent as unknown as ToolResponse;
+      const text = (r.content as Array<{ text: string }>)[0]?.text ?? '{}';
+      try {
+        return JSON.parse(text) as ToolResponse;
+      } catch {
+        // schema validation errors are produced by the MCP SDK itself, as plain text
+        return {
+          success: false,
+          status: 'error',
+          summary: text,
+          changedFiles: [],
+          testResults: [],
+          findings: [],
+          warnings: [],
+          errors: [{ code: 'INVALID_INPUT', message: text }],
+        };
+      }
     },
     async close() {
       await client.close();

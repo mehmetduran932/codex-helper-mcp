@@ -78,6 +78,10 @@ export interface WorktreeRow {
   base_branch: string | null;
   status: 'active' | 'merged' | 'removed';
   task_id: string | null;
+  /** JSON map path -> content hash of carried uncommitted files at creation time (null = clean base). */
+  baseline_json: string | null;
+  /** 1 when uncommitted changes of the main workspace were copied into the worktree. */
+  carried: number;
   created_at: string;
   updated_at: string;
 }
