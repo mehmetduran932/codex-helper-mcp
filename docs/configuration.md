@@ -13,9 +13,11 @@ All settings are environment variables (see `.env.example`). Pass them with `cla
 | `CODEX_HELPER_PROVIDER` | `codex-sdk` | `codex-sdk`, `codex-cli`, `codex-app-server`. |
 | `CODEX_HELPER_MODEL` | Codex default | Default model when neither the call (`model`) nor the session names one. List valid values with `codex_list_models`. |
 | `CODEX_HELPER_REASONING_EFFORT` | Codex default | Default reasoning effort, same precedence as `CODEX_HELPER_MODEL`. |
+| `CODEX_HELPER_ADVISORY_MODEL` / `CODEX_HELPER_ADVISORY_REASONING_EFFORT` | general default | Model / effort for advisor tools (`codex_ask`, `codex_second_opinion`, `codex_architecture`, `codex_debug`, ...). |
 | `CODEX_HELPER_REVIEW_MODEL` / `CODEX_HELPER_REVIEW_REASONING_EFFORT` | general default | Model / effort for review and audit tools (`codex_review*`, `codex_*_audit`, `codex_quality_check`, `codex_verify_fix`). |
 | `CODEX_HELPER_DEV_MODEL` / `CODEX_HELPER_DEV_REASONING_EFFORT` | general default | Model / effort for development tools (`codex_implement`, `codex_fix`, `codex_refactor`, ...). |
-| `CODEX_HELPER_ENABLE_APP_SERVER` | `false` | Register the experimental app-server provider. |
+| `CODEX_HELPER_ENABLE_APP_SERVER` | `false` | Register the experimental app-server provider. Needed for the official limit data in `codex_usage` (limit-aware delegation). |
+| `CODEX_HELPER_LOW_LIMIT_PERCENT` | `20` | `codex_usage` reports `availability: low` when less than this percent of a limit window is left. |
 | `CODEX_HELPER_MAX_CONCURRENCY` | `2` | Parallel tasks (1-16). |
 | `CODEX_HELPER_MAX_REVIEW_ITERATIONS` | `3` | Upper bound for `codex_review_loop`. |
 | `CODEX_HELPER_DEFAULT_TIMEOUT_MS` | `900000` | Task timeout when the call gives none. |
@@ -33,8 +35,19 @@ Invalid combinations (HTTP without token, `codex-app-server` provider without en
 
 The model variables above are only startup defaults. Claude can change them without a restart:
 
-- `codex_model_settings_set { scope: "review" | "development" | "default", model, reasoningEffort }` (`null` clears a value)
+- `codex_model_settings_set { scope: "advisory" | "review" | "development" | "default", model, reasoningEffort }` (`null` clears a value)
 - `codex_model_settings_get` shows each scope and whether the value comes from the runtime, the environment or Codex itself.
 
 Runtime values are stored in the helper database (`configuration` table), survive restarts, and win over the environment.
-Precedence per task: call parameter > session > category setting (`review` / `development`) > `default` setting > Codex's own default.
+Precedence per task: call parameter > session > category setting (`advisory` / `review` / `development`) > `default` setting > Codex's own default.
+
+## Limit-aware delegation
+
+`codex_usage { workSize: "small" | "medium" | "large" }` returns `availability`: `ok`, `low`, `blocked` or `unknown`, whether
+work of that size should be delegated, the limit windows with their reset times, and what to do instead. It combines the
+scheduler cool-down (set after a `RATE_LIMITED` error) with the official account limits. The official limits need
+`CODEX_HELPER_ENABLE_APP_SERVER=true` and a Codex login; without them the level is `unknown` and only the cool-down is known.
+
+- `blocked`: cool-down active, a limit reached, usage not allowed or a window at 100% - delegate nothing.
+- `low`: less than `CODEX_HELPER_LOW_LIMIT_PERCENT` left in the tightest window - small tasks only.
+- `ok` / `unknown`: delegate; with a thin margin on large work the response suggests splitting it.

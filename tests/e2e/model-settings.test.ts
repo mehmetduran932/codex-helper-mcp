@@ -61,3 +61,22 @@ describe('runtime model settings', () => {
     expect(s['review']?.['model']?.source).toBe('unset');
   });
 });
+
+describe('advisory scope', () => {
+  it('applies to advisor tools only and falls back to default when cleared', async () => {
+    await env.call('codex_model_settings_set', {
+      scope: 'advisory',
+      model: 'advisor-model',
+      reasoningEffort: 'low',
+    });
+    await env.call('codex_ask', { projectPath: env.repo, prompt: 'hi' });
+    await env.call('codex_review', { projectPath: env.repo });
+    expect(env.mock.calls[0]?.model).toBe('advisor-model');
+    expect(env.mock.calls[0]?.reasoningEffort).toBe('low');
+    expect(env.mock.calls[1]?.model).toBe('env-general');
+
+    await env.call('codex_model_settings_set', { scope: 'advisory', model: null, reasoningEffort: null });
+    await env.call('codex_ask', { projectPath: env.repo, prompt: 'again' });
+    expect(env.mock.calls[2]?.model).toBe('env-general');
+  });
+});

@@ -83,7 +83,7 @@ Access: read-only.
 
 ### `codex_model_settings_get`
 
-Which Codex model and reasoning effort are used by default, for review/audit tools and for development tools, and whether each value comes from a runtime setting, the environment, or Codex itself. A model/reasoningEffort passed to a tool call always wins over these.
+Which Codex model and reasoning effort are used by default, for advisor tools, review/audit tools and development tools, and whether each value comes from a runtime setting, the environment, or Codex itself. A model/reasoningEffort passed to a tool call always wins over these.
 
 Access: read-only.
 
@@ -91,13 +91,13 @@ No parameters.
 
 ### `codex_model_settings_set`
 
-Choose the Codex model and reasoning effort used by default. scope "review" covers review/audit tools, "development" covers implement/fix/refactor/etc., "default" covers everything else and is the fallback for both. Takes effect on the next task, no restart. Pass null to clear a value. Discover valid values with codex_list_models.
+Choose the Codex model and reasoning effort used by default. scope "advisory" covers advisor tools (ask, second opinion, architecture, debug, ...), "review" covers review/audit tools, "development" covers implement/fix/refactor/etc., "default" covers everything else and is the fallback for the other three. Takes effect on the next task, no restart. Pass null to clear a value. Discover valid values with codex_list_models.
 
 Access: may change files or state.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `scope` | "default" \| "review" \| "development" | yes | review \| development \| default |
+| `scope` | "default" \| "advisory" \| "review" \| "development" | yes | advisory \| review \| development \| default |
 | `model` | any | no | Model id, or null to clear. |
 | `reasoningEffort` | any | no | Reasoning effort, or null to clear. |
 
@@ -113,11 +113,13 @@ Access: read-only.
 
 ### `codex_usage`
 
-Token usage measured by this helper plus official account usage/rate limits when the Codex app-server exposes them. Official limits that are not reachable are reported as unavailable, never estimated.
+Token usage measured by this helper plus official account usage/rate limits when the Codex app-server exposes them (never estimated). Call this BEFORE delegating sizeable work: `availability` says whether Codex has enough quota left (ok / low / blocked / unknown), whether work of the given workSize should be delegated, and what to do instead.
 
 Access: read-only.
 
-No parameters.
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `workSize` | "small" \| "medium" \| "large" | no | How big the work you plan to delegate is: small (one-file fix), medium (default), large (feature, review loop, parallel tasks). |
 
 ## Sessions
 
@@ -368,6 +370,7 @@ Access: read-only.
 | `needsSecondOpinion` | boolean | no |  |
 | `codeToReview` | boolean | no |  |
 | `delegable` | boolean | no |  |
+| `needsPrivateContext` | boolean | no | The work depends on this conversation in ways that are costly to hand over. |
 
 ## Git worktrees
 

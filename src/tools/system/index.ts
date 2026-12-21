@@ -10,6 +10,7 @@ import {
 } from '../../config/models.js';
 import { authStatus, listModels } from '../../providers/codex-info.js';
 import { codexVersion } from '../../providers/codex-binary.js';
+import { assessAvailability } from '../../providers/usage.js';
 import { KINDS } from '../../orchestration/kinds.js';
 import { HelperError, toErrorMessage } from '../../utils/errors.js';
 import { defineTool, emptyResponse, type ToolContext, type ToolDef } from '../define.js';
@@ -180,7 +181,7 @@ export function systemTools(): ToolDef[] {
       name: 'codex_model_settings_get',
       title: 'Model settings',
       description:
-        'Which Codex model and reasoning effort are used by default, for review/audit tools and for development tools, and whether each value comes from a runtime setting, the environment, or Codex itself. A model/reasoningEffort passed to a tool call always wins over these.',
+        'Which Codex model and reasoning effort are used by default, for advisor tools, review/audit tools and development tools, and whether each value comes from a runtime setting, the environment, or Codex itself. A model/reasoningEffort passed to a tool call always wins over these.',
       input: {},
       readOnly: true,
       handler: (_a, ctx) =>
@@ -188,7 +189,7 @@ export function systemTools(): ToolDef[] {
           data: {
             settings: describeModelSettings(withModelOverrides(ctx.config, ctx.store), ctx.store),
             precedence:
-              'call parameter > session > category setting (review/development) > default setting > Codex default',
+              'call parameter > session > category setting (advisory/review/development) > default setting > Codex default',
           },
         }),
     }),
@@ -196,9 +197,9 @@ export function systemTools(): ToolDef[] {
       name: 'codex_model_settings_set',
       title: 'Set model settings',
       description:
-        'Choose the Codex model and reasoning effort used by default. scope "review" covers review/audit tools, "development" covers implement/fix/refactor/etc., "default" covers everything else and is the fallback for both. Takes effect on the next task, no restart. Pass null to clear a value. Discover valid values with codex_list_models.',
+        'Choose the Codex model and reasoning effort used by default. scope "advisory" covers advisor tools (ask, second opinion, architecture, debug, ...), "review" covers review/audit tools, "development" covers implement/fix/refactor/etc., "default" covers everything else and is the fallback for the other three. Takes effect on the next task, no restart. Pass null to clear a value. Discover valid values with codex_list_models.',
       input: {
-        scope: z.enum(MODEL_SCOPES).describe('review | development | default'),
+        scope: z.enum(MODEL_SCOPES).describe('advisory | review | development | default'),
         model: z.string().max(100).nullable().optional().describe('Model id, or null to clear.'),
         reasoningEffort: z
           .string()
@@ -215,7 +216,8 @@ export function systemTools(): ToolDef[] {
         }
         const warnings: string[] = [];
         // Validate first so nothing is stored when one of the two values is invalid.
-        const model = a.model === undefined || a.model === null ? a.model : validateModelValue('model', a.model);
+        const model =
+          a.model === undefined || a.model === null ? a.model : validateModelValue('model', a.model);
         const effort =
           a.reasoningEffort === undefined || a.reasoningEffort === null
             ? a.reasoningEffort
@@ -227,9 +229,11 @@ export function systemTools(): ToolDef[] {
             : catalog.find(
                 (m) =>
                   m.id ===
-                  describeModelSettings(withModelOverrides(ctx.config, ctx.store), ctx.store)[a.scope].model.value,
+                  describeModelSettings(withModelOverrides(ctx.config, ctx.store), ctx.store)[a.scope].model
+                    .value,
               );
-          if (model && !chosen) warnings.push(`Model "${model}" is not in the Codex catalog (codex_list_models).`);
+          if (model && !chosen)
+            warnings.push(`Model "${model}" is not in the Codex catalog (codex_list_models).`);
           if (effort && chosen && !chosen.reasoningEfforts.includes(effort)) {
             warnings.push(
               `Reasoning effort "${effort}" is not listed for ${chosen.id} (supported: ${chosen.reasoningEfforts.join(', ')}).`,
@@ -263,16 +267,31 @@ export function systemTools(): ToolDef[] {
       name: 'codex_usage',
       title: 'Codex usage',
       description:
-        'Token usage measured by this helper plus official account usage/rate limits when the Codex app-server exposes them. Official limits that are not reachable are reported as unavailable, never estimated.',
-      input: {},
+        'Token usage measured by this helper plus official account usage/rate limits when the Codex app-server exposes them (never estimated). Call this BEFORE delegating sizeable work: `availability` says whether Codex has enough quota left (ok / low / blocked / unknown), whether work of the given workSize should be delegated, and what to do instead.',
+      input: {
+        workSize: z
+          .enum(['small', 'medium', 'large'])
+          .optional()
+          .describe(
+            'How big the work you plan to delegate is: small (one-file fix), medium (default), large (feature, review loop, parallel tasks).',
+          ),
+      },
       readOnly: true,
-      handler: async (_a, ctx) => {
+      handler: async (a, ctx) => {
         const official = await ctx.usage.official();
-        return emptyResponse('Usage', {
+        const cooldownMs = ctx.tasks.scheduler.cooldownRemainingMs;
+        const availability = assessAvailability({
+          official,
+          cooldownMs,
+          lowRemainingPercent: ctx.config.lowLimitPercent,
+          workSize: a.workSize,
+        });
+        return emptyResponse(`Usage: ${availability.level}. ${availability.advice}`, {
           data: {
+            availability,
             measuredByHelper: ctx.usage.local(),
             official,
-            rateLimitCooldownMs: ctx.tasks.scheduler.cooldownRemainingMs,
+            rateLimitCooldownMs: cooldownMs,
           },
         });
       },

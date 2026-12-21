@@ -1,0 +1,4 @@
+# Keep these LF on every platform: skill frontmatter, shell scripts and generated docs are parsed/compared byte-for-byte.
+skills/**/SKILL.md text eol=lf
+*.sh text eol=lf
+docs/tools.md text eol=lf

@@ -5,7 +5,7 @@ import { HelperError } from '../utils/errors.js';
  * Runtime model selection. Values set through the MCP tools are stored in the helper's `configuration` table and win
  * over the CODEX_HELPER_*MODEL environment defaults; they are read on every task, so no restart is needed.
  */
-export const MODEL_SCOPES = ['default', 'review', 'development'] as const;
+export const MODEL_SCOPES = ['default', 'advisory', 'review', 'development'] as const;
 export type ModelScope = (typeof MODEL_SCOPES)[number];
 export const MODEL_FIELDS = ['model', 'reasoningEffort'] as const;
 export type ModelField = (typeof MODEL_FIELDS)[number];
@@ -18,6 +18,8 @@ interface ConfigKv {
 type ModelConfigKey =
   | 'defaultModel'
   | 'defaultReasoningEffort'
+  | 'advisoryModel'
+  | 'advisoryReasoningEffort'
   | 'reviewModel'
   | 'reviewReasoningEffort'
   | 'developmentModel'
@@ -26,6 +28,7 @@ export type ModelConfig = Pick<Config, ModelConfigKey>;
 
 const CONFIG_KEY: Record<ModelScope, Record<ModelField, ModelConfigKey>> = {
   default: { model: 'defaultModel', reasoningEffort: 'defaultReasoningEffort' },
+  advisory: { model: 'advisoryModel', reasoningEffort: 'advisoryReasoningEffort' },
   review: { model: 'reviewModel', reasoningEffort: 'reviewReasoningEffort' },
   development: { model: 'developmentModel', reasoningEffort: 'developmentReasoningEffort' },
 };
@@ -44,7 +47,12 @@ export function validateModelValue(field: ModelField, value: string): string {
 }
 
 /** Stores a runtime override; `null` removes it so the environment default (or Codex's own default) applies again. */
-export function setModelSetting(store: ConfigKv, scope: ModelScope, field: ModelField, value: string | null): void {
+export function setModelSetting(
+  store: ConfigKv,
+  scope: ModelScope,
+  field: ModelField,
+  value: string | null,
+): void {
   store.setConfig(storeKey(scope, field), value === null ? '' : validateModelValue(field, value));
 }
 

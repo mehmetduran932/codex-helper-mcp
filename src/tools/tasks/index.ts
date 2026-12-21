@@ -80,13 +80,23 @@ export function recommendMode(a: {
   designDecision?: boolean;
   codeToReview?: boolean;
   delegable?: boolean;
+  needsPrivateContext?: boolean;
 }): { mode: string; useCodex: boolean; rationale: string; suggestedTools: string[] } {
-  if (a.trivial)
+  if (a.needsPrivateContext)
     return {
       mode: 'auto',
       useCodex: false,
-      rationale: 'Trivial task: a Codex round-trip costs more than it saves.',
-      suggestedTools: [],
+      rationale:
+        'Depends on private conversation context that cannot be summarised briefly: do it directly, then consider a Codex review.',
+      suggestedTools: ['codex_review'],
+    };
+  if (a.trivial)
+    return {
+      mode: 'developer',
+      useCodex: true,
+      rationale:
+        "Routine task: delegate it to Codex to save Claude's own usage, then verify changedFiles and testResults.",
+      suggestedTools: ['codex_fix', 'codex_implement', 'codex_generate_tests', 'codex_document'],
     };
   if (a.independentModules)
     return {
@@ -131,10 +141,11 @@ export function recommendMode(a: {
       suggestedTools: ['codex_implement', 'codex_review_loop'],
     };
   return {
-    mode: 'advisor',
-    useCodex: false,
-    rationale: 'No strong signal; proceed alone and ask Codex only if you get stuck.',
-    suggestedTools: ['codex_ask'],
+    mode: 'developer',
+    useCodex: true,
+    rationale:
+      "No special signal: default to delegating the work to Codex to save Claude's own usage, and verify the result.",
+    suggestedTools: ['codex_implement', 'codex_fix'],
   };
 }
 
@@ -417,6 +428,10 @@ export function taskTools(): ToolDef[] {
         needsSecondOpinion: z.boolean().optional(),
         codeToReview: z.boolean().optional(),
         delegable: z.boolean().optional(),
+        needsPrivateContext: z
+          .boolean()
+          .optional()
+          .describe('The work depends on this conversation in ways that are costly to hand over.'),
       },
       readOnly: true,
       handler: (a) => {

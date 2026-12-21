@@ -20,6 +20,7 @@ describe('per-category model defaults', () => {
   const cfg = loadConfig({
     CODEX_HELPER_MODEL: 'general',
     CODEX_HELPER_REASONING_EFFORT: 'medium',
+    CODEX_HELPER_ADVISORY_MODEL: 'advisor',
     CODEX_HELPER_REVIEW_MODEL: 'reviewer',
     CODEX_HELPER_DEV_MODEL: 'coder',
     CODEX_HELPER_DEV_REASONING_EFFORT: 'high',
@@ -30,8 +31,9 @@ describe('per-category model defaults', () => {
     expect(categoryModelDefaults(cfg, 'development')).toEqual({ model: 'coder', reasoningEffort: 'high' });
   });
 
-  it('uses the general default for advisory and system tools', () => {
-    expect(categoryModelDefaults(cfg, 'advisory')).toEqual({ model: 'general', reasoningEffort: 'medium' });
+  it('uses the advisory setting for advisor tools and the general default for system tools', () => {
+    expect(categoryModelDefaults(cfg, 'advisory')).toEqual({ model: 'advisor', reasoningEffort: 'medium' });
+    expect(categoryModelDefaults(cfg, 'system')).toEqual({ model: 'general', reasoningEffort: 'medium' });
     expect(categoryModelDefaults(loadConfig({}), 'review')).toEqual({
       model: undefined,
       reasoningEffort: undefined,
