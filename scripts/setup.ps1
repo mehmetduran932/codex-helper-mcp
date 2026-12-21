@@ -29,6 +29,17 @@ function Test-Version([string] $text, [int] $major, [int] $minor) {
   $a = [int]$Matches[1]; $b = [int]$Matches[2]
   return ($a -gt $major) -or ($a -eq $major -and $b -ge $minor)
 }
+# Windows PowerShell 5.1 turns native stderr output into a terminating error under $ErrorActionPreference = 'Stop'
+# when it is redirected (2>&1, *> $null). Run native probes with 'Continue' and judge only by exit code / stdout.
+function Invoke-Probe([string] $exe, [string[]] $arguments) {
+  $prev = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    $out = & $exe @arguments 2>&1 | ForEach-Object { "$_" }
+    $code = $LASTEXITCODE
+  } finally { $ErrorActionPreference = $prev }
+  return @{ ExitCode = $code; Output = @($out) }
+}
 function Invoke-Checked([string] $exe, [string[]] $arguments) {
   & $exe @arguments
   if ($LASTEXITCODE -ne 0) { throw "$exe $($arguments -join ' ') failed with exit code $LASTEXITCODE" }
@@ -36,8 +47,7 @@ function Invoke-Checked([string] $exe, [string[]] $arguments) {
 
 if ($Uninstall) {
   if (Get-Command claude -ErrorAction SilentlyContinue) {
-    & claude mcp get $Name *> $null
-    if ($LASTEXITCODE -eq 0) { Invoke-Checked 'claude' @('mcp', 'remove', $Name, '--scope', $Scope) }
+    if ((Invoke-Probe 'claude' @('mcp', 'get', $Name)).ExitCode -eq 0) { Invoke-Checked 'claude' @('mcp', 'remove', $Name, '--scope', $Scope) }
     else { Write-Host "No MCP server named '$Name' is registered." }
   }
   Write-Host 'Local data (~/.codex-helper-mcp) was kept. Delete it manually if you no longer need task history.'
@@ -62,7 +72,7 @@ if (-not (Test-Path $Entry)) { throw "Build output not found at $Entry. Run with
 $codexJs = Join-Path $Root 'node_modules/@openai/codex/bin/codex.js'
 if (Test-Path $codexJs) {
   Write-Host "Codex CLI: $(& node $codexJs --version)"
-  $login = (& node $codexJs login status 2>&1 | Select-Object -First 1)
+  $login = (Invoke-Probe 'node' @($codexJs, 'login', 'status')).Output | Select-Object -First 1
   if ("$login" -match 'Not logged in' -or -not "$login") { Write-Warning 'Codex is not logged in. Run: codex login (ChatGPT account)' }
   else { Write-Host "Codex login: $login" }
 } elseif (Get-Command codex -ErrorAction SilentlyContinue) {
@@ -76,8 +86,7 @@ if (-not (Get-Command claude -ErrorAction SilentlyContinue)) {
   Write-Host "  claude mcp add --transport stdio --scope $Scope $Name -- node `"$Entry`""
   exit 1
 }
-& claude mcp get $Name *> $null
-if ($LASTEXITCODE -eq 0) {
+if ((Invoke-Probe 'claude' @('mcp', 'get', $Name)).ExitCode -eq 0) {
   if (-not $Force) { throw "An MCP server named '$Name' already exists. Re-run with -Force to replace it." }
   Invoke-Checked 'claude' @('mcp', 'remove', $Name, '--scope', $Scope)
 }
