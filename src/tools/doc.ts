@@ -12,6 +12,8 @@ const GROUPS: Array<{ title: string; match: (n: string) => boolean }> = [
         'codex_auth_status',
         'codex_capabilities',
         'codex_list_models',
+        'codex_model_settings_get',
+        'codex_model_settings_set',
         'codex_config_get',
         'codex_usage',
       ].includes(n),

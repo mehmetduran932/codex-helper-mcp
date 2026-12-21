@@ -28,6 +28,12 @@ const envSchema = z.object({
   CODEX_HELPER_MAX_SANDBOX: z.enum(SANDBOX_MODES).optional(),
   CODEX_HELPER_ALLOW_NETWORK: bool,
   CODEX_HELPER_PROVIDER: z.enum(PROVIDER_IDS).optional(),
+  CODEX_HELPER_MODEL: z.string().optional(),
+  CODEX_HELPER_REASONING_EFFORT: z.string().optional(),
+  CODEX_HELPER_REVIEW_MODEL: z.string().optional(),
+  CODEX_HELPER_REVIEW_REASONING_EFFORT: z.string().optional(),
+  CODEX_HELPER_DEV_MODEL: z.string().optional(),
+  CODEX_HELPER_DEV_REASONING_EFFORT: z.string().optional(),
   CODEX_HELPER_MAX_CONCURRENCY: int(1, 16),
   CODEX_HELPER_MAX_REVIEW_ITERATIONS: int(1, 10),
   CODEX_HELPER_DEFAULT_TIMEOUT_MS: int(1000, 24 * 3600 * 1000),
@@ -50,6 +56,14 @@ export interface Config {
   maxSandbox: SandboxMode;
   allowNetwork: boolean;
   provider: ProviderId;
+  /** Default model / reasoning effort when neither the call nor the session names one. Unset = Codex's own default. */
+  defaultModel?: string;
+  defaultReasoningEffort?: string;
+  /** Per-category overrides of the defaults above: review tools and development tools. */
+  reviewModel?: string;
+  reviewReasoningEffort?: string;
+  developmentModel?: string;
+  developmentReasoningEffort?: string;
   enableAppServer: boolean;
   maxConcurrency: number;
   maxReviewIterations: number;
@@ -108,6 +122,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     maxSandbox: e.CODEX_HELPER_MAX_SANDBOX ?? 'workspace-write',
     allowNetwork: e.CODEX_HELPER_ALLOW_NETWORK ?? false,
     provider: e.CODEX_HELPER_PROVIDER ?? 'codex-sdk',
+    defaultModel: e.CODEX_HELPER_MODEL?.trim() || undefined,
+    defaultReasoningEffort: e.CODEX_HELPER_REASONING_EFFORT?.trim() || undefined,
+    reviewModel: e.CODEX_HELPER_REVIEW_MODEL?.trim() || undefined,
+    reviewReasoningEffort: e.CODEX_HELPER_REVIEW_REASONING_EFFORT?.trim() || undefined,
+    developmentModel: e.CODEX_HELPER_DEV_MODEL?.trim() || undefined,
+    developmentReasoningEffort: e.CODEX_HELPER_DEV_REASONING_EFFORT?.trim() || undefined,
     enableAppServer: e.CODEX_HELPER_ENABLE_APP_SERVER ?? false,
     maxConcurrency: e.CODEX_HELPER_MAX_CONCURRENCY ?? 2,
     maxReviewIterations: e.CODEX_HELPER_MAX_REVIEW_ITERATIONS ?? 3,
@@ -122,6 +142,31 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     rateLimitCooldownMs: 15 * 60 * 1000,
   };
   return { ...cfg, ...overrides };
+}
+
+/** Server-side model/effort default for a tool category: the category's own setting, else the general default. */
+export function categoryModelDefaults(
+  cfg: Pick<
+    Config,
+    | 'defaultModel'
+    | 'defaultReasoningEffort'
+    | 'reviewModel'
+    | 'reviewReasoningEffort'
+    | 'developmentModel'
+    | 'developmentReasoningEffort'
+  >,
+  category: string,
+): { model?: string; reasoningEffort?: string } {
+  const own =
+    category === 'review'
+      ? { model: cfg.reviewModel, reasoningEffort: cfg.reviewReasoningEffort }
+      : category === 'development'
+        ? { model: cfg.developmentModel, reasoningEffort: cfg.developmentReasoningEffort }
+        : {};
+  return {
+    model: own.model ?? cfg.defaultModel,
+    reasoningEffort: own.reasoningEffort ?? cfg.defaultReasoningEffort,
+  };
 }
 
 /** Config safe to show to a client (no secrets). */

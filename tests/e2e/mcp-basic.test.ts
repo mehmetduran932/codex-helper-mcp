@@ -17,6 +17,8 @@ const EXPECTED_TOOLS = [
   'codex_auth_status',
   'codex_capabilities',
   'codex_list_models',
+  'codex_model_settings_get',
+  'codex_model_settings_set',
   'codex_config_get',
   'codex_usage',
   'codex_ask',

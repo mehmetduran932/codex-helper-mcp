@@ -1,10 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { publicConfig } from '../../config/index.js';
+import {
+  describeModelSettings,
+  MODEL_SCOPES,
+  setModelSetting,
+  validateModelValue,
+  withModelOverrides,
+} from '../../config/models.js';
 import { authStatus, listModels } from '../../providers/codex-info.js';
 import { codexVersion } from '../../providers/codex-binary.js';
 import { KINDS } from '../../orchestration/kinds.js';
-import { toErrorMessage } from '../../utils/errors.js';
+import { HelperError, toErrorMessage } from '../../utils/errors.js';
 import { defineTool, emptyResponse, type ToolContext, type ToolDef } from '../define.js';
 
 const pkg = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')) as {
@@ -167,6 +174,76 @@ export function systemTools(): ToolDef[] {
             errors: [{ code: 'PROVIDER_UNAVAILABLE', message: toErrorMessage(err) }],
           });
         }
+      },
+    }),
+    defineTool({
+      name: 'codex_model_settings_get',
+      title: 'Model settings',
+      description:
+        'Which Codex model and reasoning effort are used by default, for review/audit tools and for development tools, and whether each value comes from a runtime setting, the environment, or Codex itself. A model/reasoningEffort passed to a tool call always wins over these.',
+      input: {},
+      readOnly: true,
+      handler: (_a, ctx) =>
+        emptyResponse('Model settings', {
+          data: {
+            settings: describeModelSettings(withModelOverrides(ctx.config, ctx.store), ctx.store),
+            precedence:
+              'call parameter > session > category setting (review/development) > default setting > Codex default',
+          },
+        }),
+    }),
+    defineTool({
+      name: 'codex_model_settings_set',
+      title: 'Set model settings',
+      description:
+        'Choose the Codex model and reasoning effort used by default. scope "review" covers review/audit tools, "development" covers implement/fix/refactor/etc., "default" covers everything else and is the fallback for both. Takes effect on the next task, no restart. Pass null to clear a value. Discover valid values with codex_list_models.',
+      input: {
+        scope: z.enum(MODEL_SCOPES).describe('review | development | default'),
+        model: z.string().max(100).nullable().optional().describe('Model id, or null to clear.'),
+        reasoningEffort: z
+          .string()
+          .max(32)
+          .nullable()
+          .optional()
+          .describe('Reasoning effort, or null to clear.'),
+      },
+      readOnly: false,
+      idempotent: true,
+      handler: async (a, ctx) => {
+        if (a.model === undefined && a.reasoningEffort === undefined) {
+          throw new HelperError('INVALID_INPUT', 'Pass model and/or reasoningEffort (null clears a value).');
+        }
+        const warnings: string[] = [];
+        // Validate first so nothing is stored when one of the two values is invalid.
+        const model = a.model === undefined || a.model === null ? a.model : validateModelValue('model', a.model);
+        const effort =
+          a.reasoningEffort === undefined || a.reasoningEffort === null
+            ? a.reasoningEffort
+            : validateModelValue('reasoningEffort', a.reasoningEffort);
+        try {
+          const catalog = await listModels(ctx.providers.binary, true);
+          const chosen = model
+            ? catalog.find((m) => m.id === model)
+            : catalog.find(
+                (m) =>
+                  m.id ===
+                  describeModelSettings(withModelOverrides(ctx.config, ctx.store), ctx.store)[a.scope].model.value,
+              );
+          if (model && !chosen) warnings.push(`Model "${model}" is not in the Codex catalog (codex_list_models).`);
+          if (effort && chosen && !chosen.reasoningEfforts.includes(effort)) {
+            warnings.push(
+              `Reasoning effort "${effort}" is not listed for ${chosen.id} (supported: ${chosen.reasoningEfforts.join(', ')}).`,
+            );
+          }
+        } catch {
+          warnings.push('Could not read the Codex model catalog, so the values were not checked against it.');
+        }
+        if (model !== undefined) setModelSetting(ctx.store, a.scope, 'model', model);
+        if (effort !== undefined) setModelSetting(ctx.store, a.scope, 'reasoningEffort', effort);
+        return emptyResponse(`Updated ${a.scope} model settings`, {
+          warnings,
+          data: { settings: describeModelSettings(withModelOverrides(ctx.config, ctx.store), ctx.store) },
+        });
       },
     }),
     defineTool({

@@ -1,4 +1,5 @@
-import type { Config } from '../config/index.js';
+import { categoryModelDefaults, type Config } from '../config/index.js';
+import { withModelOverrides } from '../config/models.js';
 import type { Store } from '../database/store.js';
 import type { SessionRow, TaskRow, WorktreeRow } from '../database/types.js';
 import { TERMINAL_STATUSES } from '../database/types.js';
@@ -155,8 +156,9 @@ export class TaskService {
         throw new HelperError('CONFLICT', 'Session belongs to a different project.');
     }
     const provider = this.providers.select(p.provider ?? undefined);
-    const model = p.model ?? session?.model ?? undefined;
-    const effort = p.reasoningEffort ?? session?.reasoning_effort ?? undefined;
+    const defaults = categoryModelDefaults(withModelOverrides(this.config, this.store), spec.category);
+    const model = p.model ?? session?.model ?? defaults.model ?? undefined;
+    const effort = p.reasoningEffort ?? session?.reasoning_effort ?? defaults.reasoningEffort ?? undefined;
     const sessionExisted = Boolean(session);
     if (!session) {
       session = this.store.createSession({

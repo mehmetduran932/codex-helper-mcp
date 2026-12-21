@@ -3,7 +3,7 @@
 An MCP server that lets **Claude Code use OpenAI Codex as an independent agent** - developer, reviewer, debugger,
 tester and advisor - through the official Codex SDK/CLI and your existing **ChatGPT/Codex login. No API key.**
 
-- 62 tools: advisory, development, review/audit, tasks, sessions, git worktrees, system ([reference](docs/tools.md))
+- 64 tools: advisory, development, review/audit, tasks, sessions, git worktrees, system ([reference](docs/tools.md))
 - Scheduler with priorities, dependencies, per-directory write locks, retries with backoff and rate-limit cooldown
 - Git worktree isolation for parallel development, conflict check, explicit merge - never commits or pushes by itself
 - Review loop (implement -> test -> independent review -> fix), capped at 3 iterations by default
@@ -66,7 +66,7 @@ More in [examples/usage.md](examples/usage.md).
 
 ### Tool groups
 
-- **System:** `codex_health`, `codex_version`, `codex_auth_status`, `codex_capabilities`, `codex_list_models`, `codex_config_get`, `codex_usage`
+- **System:** `codex_health`, `codex_version`, `codex_auth_status`, `codex_capabilities`, `codex_list_models`, `codex_model_settings_get`, `codex_model_settings_set`, `codex_config_get`, `codex_usage`
 - **Advisory (read-only):** `codex_ask`, `codex_analyze`, `codex_plan`, `codex_architecture`, `codex_debug`, `codex_explain_code`, `codex_compare_solutions`, `codex_second_opinion`, `codex_research_codebase`
 - **Development:** `codex_implement`, `codex_fix`, `codex_refactor`, `codex_optimize`, `codex_document`, `codex_generate_tests`, `codex_run_tests`, `codex_migrate`, `codex_generate_component`, `codex_generate_api`
 - **Review (read-only):** `codex_review`, `codex_review_diff`, `codex_security_audit`, `codex_performance_audit`, `codex_accessibility_audit`, `codex_dependency_audit`, `codex_quality_check`, `codex_verify_fix`
