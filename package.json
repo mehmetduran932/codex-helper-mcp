@@ -4,6 +4,12 @@
   "description": "MCP server that lets Claude Code orchestrate OpenAI Codex as an independent developer, reviewer and advisor agent.",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mehmetduran932/codex-helper-mcp.git"
+  },
+  "bugs": "https://github.com/mehmetduran932/codex-helper-mcp/issues",
+  "homepage": "https://github.com/mehmetduran932/codex-helper-mcp#readme",
   "bin": {
     "codex-helper-mcp": "dist/index.js"
   },

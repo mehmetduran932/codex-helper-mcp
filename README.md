@@ -24,7 +24,7 @@ Full guide (Windows, manual, update, uninstall, skill): [docs/installation.md](d
 git clone https://github.com/mehmetduran932/codex-helper-mcp.git
 cd codex-helper-mcp
 ./scripts/install.sh            # npm install, build, register with Claude Code (user scope)
-codex login                     # once, with your ChatGPT account
+codex login                     # once, with your ChatGPT account (no codex on PATH? see docs/installation.md)
 ./scripts/doctor.sh             # verify everything
 ```
 
@@ -104,7 +104,7 @@ Loopback only, bearer token required. stdio remains the recommended transport.
 
 - **Linux/macOS:** `scripts/*.sh` (bash).
 - **Windows:** `scripts/setup.ps1` (`-Doctor`, `-Uninstall`, `-Force` switches). The server itself is plain Node (no shell, paths via
-  `node:path`); the PowerShell script has not been run on Windows by the author - report problems as issues.
+  `node:path`); the PowerShell script's `-Doctor` mode has been run on Windows, a full install through it has not - report problems as issues.
 - The Codex sandbox availability differs per OS; see the Codex documentation.
 
 ## Development
@@ -138,3 +138,10 @@ otomatik commit/merge/push edilmez.
 ## License
 
 MIT
+
+## Contributing and license
+
+Fork and open a pull request; see [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities as described in
+[SECURITY.md](SECURITY.md). Released under the [MIT License](LICENSE).
+
+This is an independent project. It is not affiliated with or endorsed by OpenAI or Anthropic.

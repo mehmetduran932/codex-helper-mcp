@@ -36,7 +36,7 @@ cd codex-helper-mcp
 ./scripts/setup.ps1 -Uninstall
 ```
 
-Parameters: `-Scope`, `-Name`, `-Env @('KEY=VALUE')`, `-SkipBuild`. The script has not been run on Windows by the author.
+Parameters: `-Scope`, `-Name`, `-Env @('KEY=VALUE')`, `-SkipBuild`. On Windows only the `-Doctor` mode has been exercised so far; report problems as issues.
 
 ## 4. Manual install
 
