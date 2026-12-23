@@ -98,7 +98,10 @@ describe('MCP initialization and discovery', () => {
     const mentioned = text.match(/codex_[a-z_]+/g) ?? [];
     for (const m of mentioned) {
       // "codex_task_list / _logs" style shorthand: accept prefixes of real tools
-      expect(names.some((n) => n === m || n.startsWith(m)), m).toBe(true);
+      expect(
+        names.some((n) => n === m || n.startsWith(m)),
+        m,
+      ).toBe(true);
     }
     for (const group of ['codex_worktree_', 'codex_task_', 'codex_session_', 'codex_model_settings_']) {
       expect(text, group).toContain(group);

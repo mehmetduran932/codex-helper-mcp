@@ -21,6 +21,7 @@ import { firstLine, pageText, truncateMiddle } from '../utils/text.js';
 import { parseReviewPayload, REVIEW_OUTPUT_SCHEMA, TEST_OUTPUT_SCHEMA, verifyFindings } from './findings.js';
 import { kindSpec } from './kinds.js';
 import { errorResponse, responseFromTask, type ToolResponse } from './response.js';
+import { reconcileTestResults } from './test-results.js';
 
 export interface StoredParams {
   cwd: string;
@@ -33,7 +34,6 @@ export interface StoredParams {
   mode?: ExecutionMode;
   worktreeId?: string;
   userPrompt: string;
-  /** Test-only/internal: overrides provider output schema kind. */
 }
 
 export interface SubmitInput {
@@ -548,21 +548,7 @@ export class TaskService {
     } else if (output === 'tests') {
       try {
         const raw = JSON.parse(res.finalResponse.trim()) as { summary: string; results: TestResult[] };
-        testResults = raw.results.map((r) => {
-          const ran = res.commands.find(
-            (c) => c.command.includes(r.command) || r.command.includes(c.command),
-          );
-          if (!ran) {
-            warnings.push(`Reported test command was never executed by Codex: ${r.command}`);
-            return { ...r, passed: false, summary: `UNVERIFIED (command not observed). ${r.summary}` };
-          }
-          const real = ran.exitCode;
-          if (real !== undefined && r.passed !== (real === 0)) {
-            warnings.push(`Codex claimed passed=${r.passed} but exit code was ${real}: ${r.command}`);
-            return { ...r, exitCode: real, passed: real === 0 };
-          }
-          return { ...r, exitCode: real ?? r.exitCode };
-        });
+        testResults = reconcileTestResults(raw.results, res.commands, warnings);
         summary = `${testResults.filter((t) => t.passed).length}/${testResults.length} test commands passed. ${raw.summary}`;
       } catch (err) {
         warnings.push(`Could not parse test results: ${toErrorMessage(err)}`);
