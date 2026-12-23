@@ -69,7 +69,10 @@ function describeType(schema: z.ZodType): string {
 function rows(entries: Array<[string, z.ZodType]>): string[] {
   const out = ['| Parameter | Type | Required | Description |', '| --- | --- | --- | --- |'];
   for (const [name, s] of entries) {
-    const desc = (s.description ?? '').replace(/\|/g, '\\|').replace(/\s+/g, ' ');
+    const desc = (s.description ?? '')
+      .replace(/\\/g, '\\\\') // backslashes first, or they would undo the pipe escape
+      .replace(/\|/g, '\\|')
+      .replace(/\s+/g, ' ');
     out.push(
       `| \`${name}\` | ${describeType(s)} | ${s.safeParse(undefined).success ? 'no' : 'yes'} | ${desc} |`,
     );
